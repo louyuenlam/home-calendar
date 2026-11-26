@@ -6,7 +6,7 @@
 //   - Other assets (icon, manifest, etc): cache-first → fast, offline-friendly.
 //   - Apps Script API: never touched by SW — always live.
 
-const CACHE_VERSION = 'family-calendar-v4';
+const CACHE_VERSION = 'family-calendar-v5';
 const ASSETS = ['./icon.png'];
 
 self.addEventListener('install', (e) => {
