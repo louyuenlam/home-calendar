@@ -1095,7 +1095,7 @@ const PERSON_BY_ID = Object.fromEntries(PEOPLE.concat(RETIRED_PEOPLE).map(p => [
 
 // App version — bump this whenever pushing a new build so you can verify what's loaded.
 // Shows in the sync pill area as a tiny grey label.
-const APP_VERSION = 'v26 · 2026-11-15';
+const APP_VERSION = 'v28 · 2026-11-24';
 
 // Travel methods + their inline SVG icon (monochrome, scales with text colour)
 const TRAVEL_METHODS = [
@@ -1179,8 +1179,10 @@ const I18N = {
     fDateOpt: 'Date (optional)',
     fDueDate: 'Due date',
     fTimeOpt: 'Time (optional)',
-    fStartOpt: 'Start (optional)',
-    fEndOpt: 'End (optional)',
+    fStartOpt: 'Start time (optional)',
+    fEndOpt: 'End time (optional)',
+    fEndDateOpt: 'End date (optional, for multi-day)',
+    fEndDate: 'End date',
     fFromLocation: 'From',
     fToLocation: 'To',
     fFromTz: 'Timezone (departure)',
@@ -1213,6 +1215,7 @@ const I18N = {
     fSyncToIos: 'Send to phone calendar',
     fSendTo: 'Send phone alert to',
     fAlarm: 'Alarm',
+    fAlarmPick: 'Alarms (tap as many as you like)',
     alarmNone: 'No alarm',
     alarmAtTime: 'At time of event',
     alarm5min: '5 minutes before',
@@ -1330,8 +1333,10 @@ const I18N = {
     fDateOpt: '日期(可選)',
     fDueDate: '到期日',
     fTimeOpt: '時間(可選)',
-    fStartOpt: '開始(可選)',
-    fEndOpt: '結束(可選)',
+    fStartOpt: '開始時間(可選)',
+    fEndOpt: '結束時間(可選)',
+    fEndDateOpt: '結束日期(可選,多日活動用)',
+    fEndDate: '結束日期',
     fFromLocation: '出發地',
     fToLocation: '目的地',
     fFromTz: '時區(出發)',
@@ -1364,6 +1369,7 @@ const I18N = {
     fSyncToIos: '傳送到手機日曆',
     fSendTo: '通知對象',
     fAlarm: '提醒',
+    fAlarmPick: '提醒(可以揀多個)',
     alarmNone: '不提醒',
     alarmAtTime: '事件開始時',
     alarm5min: '5 分鐘前',
@@ -1525,6 +1531,28 @@ function lsSet(key, val) {
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
 function dateKey(d) { return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); }
 function todayKey() { return dateKey(new Date()); }
+// --- Multi-day helpers ---
+function addDaysKey(key, n) {
+  const p = String(key).split('-').map(Number);
+  return dateKey(new Date(p[0], p[1] - 1, p[2] + n));
+}
+// An end date only counts when it is after the start date
+function normaliseEndDate(start, end) {
+  return (start && end && end > start) ? end : '';
+}
+// How many calendar days an entry covers (1 = ordinary single-day entry)
+function spanLength(it) {
+  if (!it || it.kind === 'travel') return 1;
+  const end = normaliseEndDate(it.date, it.end_date);
+  if (!end) return 1;
+  const a = String(it.date).split('-').map(Number), b = String(end).split('-').map(Number);
+  const days = Math.round((Date.UTC(b[0], b[1]-1, b[2]) - Date.UTC(a[0], a[1]-1, a[2])) / 86400000) + 1;
+  return Math.max(1, Math.min(days, 62));
+}
+function shortDate(key) {
+  const p = String(key).split('-').map(Number);
+  return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString(state.lang === 'zh' ? 'zh-HK' : 'en-GB', { day: 'numeric', month: 'short' });
+}
 function parseKey(k) {
   if (!k) return null;
   const [y,m,d] = k.split('-').map(Number);
@@ -1877,10 +1905,24 @@ function expandItemsByDate(items, fromKey, toKey) {
     const exceptions = getExceptions(it);
     const recurring = it.recurring;
 
-    if (!recurring || recurring === 'none' || recurring === '') {
-      if (startKey >= fromKey && !exceptions.includes(startKey)) {
-        pushOn(startKey, it, { _isRecurringInstance: false });
+    // A multi-day entry appears on every day it covers. _instanceDate stays the
+    // first day so edit / delete / skip always act on the whole occurrence.
+    const span = spanLength(it);
+    function pushSpan(occStart, isRec) {
+      const occEnd = span > 1 ? addDaysKey(occStart, span - 1) : occStart;
+      if (occEnd < fromKey) return;
+      for (let i = 0; i < span; i++) {
+        const dayKey = i === 0 ? occStart : addDaysKey(occStart, i);
+        if (dayKey > toKey) break;
+        pushOn(dayKey, it, {
+          _instanceDate: occStart, _isRecurringInstance: isRec,
+          _spanTotal: span, _spanStart: occStart, _spanEnd: occEnd
+        });
       }
+    }
+
+    if (!recurring || recurring === 'none' || recurring === '') {
+      if (!exceptions.includes(startKey)) pushSpan(startKey, false);
       return;
     }
     const until = it.recur_until || '';
@@ -1888,9 +1930,7 @@ function expandItemsByDate(items, fromKey, toKey) {
     let safety = 0;
     while (cursor <= toKey && safety < 800) {
       if (until && cursor > until) break;
-      if (cursor >= fromKey && !exceptions.includes(cursor)) {
-        pushOn(cursor, it, { _isRecurringInstance: true });
-      }
+      if (!exceptions.includes(cursor)) pushSpan(cursor, true);
       const next = rollDate(cursor, recurring);
       if (!next || next <= cursor) break;
       cursor = next;
@@ -2108,7 +2148,9 @@ function renderEventRow(ev) {
   const timeText = startTime
     ? (endTime ? `${startTime} → ${endTime}` : startTime)
     : '';
-  const time = timeText ? `<span>${escapeHtml(timeText)}</span>` : '';
+  const spanText = ev._spanTotal > 1
+    ? `<span>${escapeHtml(shortDate(ev._spanStart) + ' → ' + shortDate(ev._spanEnd))}</span>` : '';
+  const time = spanText + (timeText ? `<span>${escapeHtml(timeText)}</span>` : '');
   const recurMap = { daily:'recDaily', weekly:'recWeekly', fortnightly:'recFortnightly', 'four-weekly':'recFourWeekly', monthly:'recMonthly', yearly:'recYearly' };
   const recurring = ev.recurring && recurMap[ev.recurring]
     ? `<span>↻ ${escapeHtml(t(recurMap[ev.recurring]))}</span>` : '';
@@ -2173,7 +2215,6 @@ function renderCreate() {
     const recurLabels = { none: t('recNone'), daily: t('recDaily'), weekly: t('recWeekly'), fortnightly: t('recFortnightly'), 'four-weekly': t('recFourWeekly'), monthly: t('recMonthly'), yearly: t('recYearly') };
     const dRecur = draftVal('cf-recurring','none');
     const dSync  = draftChecked('cf-sync-ios');
-    const dAlarm = draftVal('cf-alarm','');
     form = `
       <div class="field">
         <label>${escapeHtml(t('fTitle'))}</label>
@@ -2182,6 +2223,10 @@ function renderCreate() {
       <div class="field">
         <label>${escapeHtml(t('fDate'))}</label>
         <input type="date" id="cf-date" value="${escapeAttr(draftVal('cf-date', prefilledDate))}">
+      </div>
+      <div class="field">
+        <label>${escapeHtml(t('fEndDateOpt'))}</label>
+        <input type="date" id="cf-end-date" value="${escapeAttr(normaliseEndDate(draftVal('cf-date', prefilledDate), draftVal('cf-end-date','')))}">
       </div>
       <div class="field">
         <label>${escapeHtml(t('fStartOpt'))}</label>
@@ -2221,19 +2266,8 @@ function renderCreate() {
         </div>
       </div>
       <div class="field" id="cf-alarm-wrap" style="display:${dSync ? 'block' : 'none'}">
-        <label>${escapeHtml(t('fAlarm'))}</label>
-        <select id="cf-alarm">
-          <option value="" ${dAlarm===''?'selected':''}>${escapeHtml(t('alarmNone'))}</option>
-          <option value="0" ${dAlarm==='0'?'selected':''}>${escapeHtml(t('alarmAtTime'))}</option>
-          <option value="5" ${dAlarm==='5'?'selected':''}>${escapeHtml(t('alarm5min'))}</option>
-          <option value="15" ${dAlarm==='15'?'selected':''}>${escapeHtml(t('alarm15min'))}</option>
-          <option value="30" ${dAlarm==='30'?'selected':''}>${escapeHtml(t('alarm30min'))}</option>
-          <option value="60" ${dAlarm==='60'?'selected':''}>${escapeHtml(t('alarm1hr'))}</option>
-          <option value="120" ${dAlarm==='120'?'selected':''}>${escapeHtml(t('alarm2hr'))}</option>
-          <option value="1440" ${dAlarm==='1440'?'selected':''}>${escapeHtml(t('alarm1day'))}</option>
-          <option value="2880" ${dAlarm==='2880'?'selected':''}>${escapeHtml(t('alarm2day'))}</option>
-          <option value="10080" ${dAlarm==='10080'?'selected':''}>${escapeHtml(t('alarm1week'))}</option>
-        </select>
+        <label>${escapeHtml(t('fAlarmPick'))}</label>
+        <div class="chip-picker" id="cf-alarm"><button type="button" data-val="0" class="${draftHasChip('cf-alarm','0')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarmAtTime'))}</button><button type="button" data-val="5" class="${draftHasChip('cf-alarm','5')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm5min'))}</button><button type="button" data-val="15" class="${draftHasChip('cf-alarm','15')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm15min'))}</button><button type="button" data-val="30" class="${draftHasChip('cf-alarm','30')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm30min'))}</button><button type="button" data-val="60" class="${draftHasChip('cf-alarm','60')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1hr'))}</button><button type="button" data-val="120" class="${draftHasChip('cf-alarm','120')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm2hr'))}</button><button type="button" data-val="1440" class="${draftHasChip('cf-alarm','1440')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1day'))}</button><button type="button" data-val="2880" class="${draftHasChip('cf-alarm','2880')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm2day'))}</button><button type="button" data-val="10080" class="${draftHasChip('cf-alarm','10080')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1week'))}</button></div>
       </div>
       ${renderRecipientsBlockWithDraft('cf', dSync)}
       <div class="field">
@@ -2247,7 +2281,6 @@ function renderCreate() {
     const recurLabels = { none: t('recNone'), weekly: t('recWeekly'), fortnightly: t('recFortnightly'), monthly: t('recMonthly'), quarterly: t('recQuarterly'), yearly: t('recYearly') };
     const dRecur = draftVal('cf-recurring','none');
     const dSync  = draftChecked('cf-sync-ios');
-    const dAlarm = draftVal('cf-alarm','');
     form = `
       <div class="field">
         <label>${escapeHtml(t('fTitle'))}</label>
@@ -2284,13 +2317,8 @@ function renderCreate() {
         </div>
       </div>
       <div class="field" id="cf-alarm-wrap" style="display:${dSync ? 'block' : 'none'}">
-        <label>${escapeHtml(t('fAlarm'))}</label>
-        <select id="cf-alarm">
-          <option value="" ${dAlarm===''?'selected':''}>${escapeHtml(t('alarmNone'))}</option>
-          <option value="1440" ${dAlarm==='1440'?'selected':''}>${escapeHtml(t('alarm1day'))}</option>
-          <option value="2880" ${dAlarm==='2880'?'selected':''}>${escapeHtml(t('alarm2day'))}</option>
-          <option value="10080" ${dAlarm==='10080'?'selected':''}>${escapeHtml(t('alarm1week'))}</option>
-        </select>
+        <label>${escapeHtml(t('fAlarmPick'))}</label>
+        <div class="chip-picker" id="cf-alarm"><button type="button" data-val="1440" class="${draftHasChip('cf-alarm','1440')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1day'))}</button><button type="button" data-val="2880" class="${draftHasChip('cf-alarm','2880')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm2day'))}</button><button type="button" data-val="10080" class="${draftHasChip('cf-alarm','10080')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1week'))}</button></div>
       </div>
       ${renderRecipientsBlockWithDraft('cf', dSync)}
       <div class="field">
@@ -2306,7 +2334,6 @@ function renderCreate() {
     state.createTzFrom = tzFromInitial;
     state.createTzTo   = tzToInitial;
     const dSync  = draftChecked('cf-sync-ios');
-    const dAlarm = draftVal('cf-alarm','');
     form = `
       <div class="field">
         <label>${escapeHtml(t('fTitle'))}</label>
@@ -2376,17 +2403,8 @@ function renderCreate() {
         </div>
       </div>
       <div class="field" id="cf-alarm-wrap" style="display:${dSync ? 'block' : 'none'}">
-        <label>${escapeHtml(t('fAlarm'))}</label>
-        <select id="cf-alarm">
-          <option value="" ${dAlarm===''?'selected':''}>${escapeHtml(t('alarmNone'))}</option>
-          <option value="0" ${dAlarm==='0'?'selected':''}>${escapeHtml(t('alarmAtTime'))}</option>
-          <option value="15" ${dAlarm==='15'?'selected':''}>${escapeHtml(t('alarm15min'))}</option>
-          <option value="30" ${dAlarm==='30'?'selected':''}>${escapeHtml(t('alarm30min'))}</option>
-          <option value="60" ${dAlarm==='60'?'selected':''}>${escapeHtml(t('alarm1hr'))}</option>
-          <option value="120" ${dAlarm==='120'?'selected':''}>${escapeHtml(t('alarm2hr'))}</option>
-          <option value="1440" ${dAlarm==='1440'?'selected':''}>${escapeHtml(t('alarm1day'))}</option>
-          <option value="2880" ${dAlarm==='2880'?'selected':''}>${escapeHtml(t('alarm2day'))}</option>
-        </select>
+        <label>${escapeHtml(t('fAlarmPick'))}</label>
+        <div class="chip-picker" id="cf-alarm"><button type="button" data-val="0" class="${draftHasChip('cf-alarm','0')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarmAtTime'))}</button><button type="button" data-val="15" class="${draftHasChip('cf-alarm','15')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm15min'))}</button><button type="button" data-val="30" class="${draftHasChip('cf-alarm','30')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm30min'))}</button><button type="button" data-val="60" class="${draftHasChip('cf-alarm','60')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1hr'))}</button><button type="button" data-val="120" class="${draftHasChip('cf-alarm','120')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm2hr'))}</button><button type="button" data-val="1440" class="${draftHasChip('cf-alarm','1440')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1day'))}</button><button type="button" data-val="2880" class="${draftHasChip('cf-alarm','2880')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm2day'))}</button></div>
       </div>
       ${renderRecipientsBlockWithDraft('cf', dSync)}
       <div class="field">
@@ -2539,10 +2557,12 @@ function renderModal() {
       }
     } else {
       row(t('fDate'), escapeHtml(dateStr));
+      const viewSpan = isBill ? 1 : spanLength(it);
+      if (viewSpan > 1 && dateStr) row(t('fEndDate'), escapeHtml(addDaysKey(dateStr, viewSpan - 1)));
       const startTime = formatTimeForDisplay(it.time);
       const endTime = formatTimeForDisplay(it.end_time);
       const timeDisplay = startTime ? (endTime ? `${startTime} → ${endTime}` : startTime) : '';
-      if (timeDisplay) row(t('fStartOpt').replace(/\s*\(.*\)$/,''), escapeHtml(timeDisplay));
+      if (timeDisplay) row(t('fTimeOpt').replace(/\s*\(.*\)$/,''), escapeHtml(timeDisplay));
       if (isBill && (it.amount || it.amount === 0)) row(t('fAmount'), `£${Number(it.amount).toFixed(2)}`);
     }
 
@@ -2579,11 +2599,9 @@ function renderModal() {
       } else {
         row(t('fSyncToIos'), '✓');
       }
-      if (it.alarm_minutes !== '' && it.alarm_minutes !== null && it.alarm_minutes !== undefined) {
-        const alarmKeys = {0:'alarmAtTime',5:'alarm5min',15:'alarm15min',30:'alarm30min',60:'alarm1hr',120:'alarm2hr',1440:'alarm1day',2880:'alarm2day',10080:'alarm1week'};
-        const alarmKey = alarmKeys[Number(it.alarm_minutes)];
-        if (alarmKey) row(t('fAlarm'), escapeHtml(t(alarmKey)));
-      }
+      const alarmKeys = {0:'alarmAtTime',5:'alarm5min',15:'alarm15min',30:'alarm30min',60:'alarm1hr',120:'alarm2hr',1440:'alarm1day',2880:'alarm2day',10080:'alarm1week'};
+      const alarmLabels = parseAlarms(it.alarm_minutes).filter(v => alarmKeys[v]).map(v => t(alarmKeys[v]));
+      if (alarmLabels.length) row(t('fAlarm'), escapeHtml(alarmLabels.join(' · ')));
     }
 
     // Notes
@@ -2635,6 +2653,10 @@ function renderModal() {
             <input type="date" id="f-date" value="${escapeAttr(ev.date||'')}">
           </div>
           <div class="field">
+            <label>${escapeHtml(t('fEndDateOpt'))}</label>
+            <input type="date" id="f-end-date" value="${escapeAttr(normaliseEndDate(ev.date, ev.end_date))}">
+          </div>
+          <div class="field">
             <label>${escapeHtml(t('fStartOpt'))}</label>
             <input type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" id="f-time" value="${escapeAttr(formatTimeForDisplay(ev.time))}" oninput="onTimeInputType(this)" onblur="onTimeInputBlur(this)">
           </div>
@@ -2678,19 +2700,8 @@ function renderModal() {
             </div>
           </div>
           <div class="field" id="f-alarm-wrap" style="display:${truthy(ev.sync_to_ios)?'block':'none'}">
-            <label>${escapeHtml(t('fAlarm'))}</label>
-            <select id="f-alarm">
-              <option value="" ${!ev.alarm_minutes&&ev.alarm_minutes!==0?'selected':''}>${escapeHtml(t('alarmNone'))}</option>
-              <option value="0" ${String(ev.alarm_minutes)==='0'?'selected':''}>${escapeHtml(t('alarmAtTime'))}</option>
-              <option value="5" ${String(ev.alarm_minutes)==='5'?'selected':''}>${escapeHtml(t('alarm5min'))}</option>
-              <option value="15" ${String(ev.alarm_minutes)==='15'?'selected':''}>${escapeHtml(t('alarm15min'))}</option>
-              <option value="30" ${String(ev.alarm_minutes)==='30'?'selected':''}>${escapeHtml(t('alarm30min'))}</option>
-              <option value="60" ${String(ev.alarm_minutes)==='60'?'selected':''}>${escapeHtml(t('alarm1hr'))}</option>
-              <option value="120" ${String(ev.alarm_minutes)==='120'?'selected':''}>${escapeHtml(t('alarm2hr'))}</option>
-              <option value="1440" ${String(ev.alarm_minutes)==='1440'?'selected':''}>${escapeHtml(t('alarm1day'))}</option>
-              <option value="2880" ${String(ev.alarm_minutes)==='2880'?'selected':''}>${escapeHtml(t('alarm2day'))}</option>
-              <option value="10080" ${String(ev.alarm_minutes)==='10080'?'selected':''}>${escapeHtml(t('alarm1week'))}</option>
-            </select>
+            <label>${escapeHtml(t('fAlarmPick'))}</label>
+            <div class="chip-picker" id="f-alarm"><button type="button" data-val="0" class="${hasAlarm(ev.alarm_minutes,'0')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarmAtTime'))}</button><button type="button" data-val="5" class="${hasAlarm(ev.alarm_minutes,'5')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm5min'))}</button><button type="button" data-val="15" class="${hasAlarm(ev.alarm_minutes,'15')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm15min'))}</button><button type="button" data-val="30" class="${hasAlarm(ev.alarm_minutes,'30')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm30min'))}</button><button type="button" data-val="60" class="${hasAlarm(ev.alarm_minutes,'60')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1hr'))}</button><button type="button" data-val="120" class="${hasAlarm(ev.alarm_minutes,'120')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm2hr'))}</button><button type="button" data-val="1440" class="${hasAlarm(ev.alarm_minutes,'1440')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1day'))}</button><button type="button" data-val="2880" class="${hasAlarm(ev.alarm_minutes,'2880')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm2day'))}</button><button type="button" data-val="10080" class="${hasAlarm(ev.alarm_minutes,'10080')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1week'))}</button></div>
           </div>
           ${renderRecipientsBlockEdit(ev)}
           <div class="field">
@@ -2756,13 +2767,8 @@ function renderModal() {
             </div>
           </div>
           <div class="field" id="f-alarm-wrap" style="display:${truthy(b.sync_to_ios)?'block':'none'}">
-            <label>${escapeHtml(t('fAlarm'))}</label>
-            <select id="f-alarm">
-              <option value="" ${!b.alarm_minutes&&b.alarm_minutes!==0?'selected':''}>${escapeHtml(t('alarmNone'))}</option>
-              <option value="1440" ${String(b.alarm_minutes)==='1440'?'selected':''}>${escapeHtml(t('alarm1day'))}</option>
-              <option value="2880" ${String(b.alarm_minutes)==='2880'?'selected':''}>${escapeHtml(t('alarm2day'))}</option>
-              <option value="10080" ${String(b.alarm_minutes)==='10080'?'selected':''}>${escapeHtml(t('alarm1week'))}</option>
-            </select>
+            <label>${escapeHtml(t('fAlarmPick'))}</label>
+            <div class="chip-picker" id="f-alarm"><button type="button" data-val="1440" class="${hasAlarm(b.alarm_minutes,'1440')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1day'))}</button><button type="button" data-val="2880" class="${hasAlarm(b.alarm_minutes,'2880')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm2day'))}</button><button type="button" data-val="10080" class="${hasAlarm(b.alarm_minutes,'10080')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1week'))}</button></div>
           </div>
           ${renderRecipientsBlockEdit(b)}
           <div class="field">
@@ -2855,17 +2861,8 @@ function renderModal() {
             </div>
           </div>
           <div class="field" id="f-alarm-wrap" style="display:${truthy(it.sync_to_ios)?'block':'none'}">
-            <label>${escapeHtml(t('fAlarm'))}</label>
-            <select id="f-alarm">
-              <option value="" ${!it.alarm_minutes&&it.alarm_minutes!==0?'selected':''}>${escapeHtml(t('alarmNone'))}</option>
-              <option value="0" ${String(it.alarm_minutes)==='0'?'selected':''}>${escapeHtml(t('alarmAtTime'))}</option>
-              <option value="15" ${String(it.alarm_minutes)==='15'?'selected':''}>${escapeHtml(t('alarm15min'))}</option>
-              <option value="30" ${String(it.alarm_minutes)==='30'?'selected':''}>${escapeHtml(t('alarm30min'))}</option>
-              <option value="60" ${String(it.alarm_minutes)==='60'?'selected':''}>${escapeHtml(t('alarm1hr'))}</option>
-              <option value="120" ${String(it.alarm_minutes)==='120'?'selected':''}>${escapeHtml(t('alarm2hr'))}</option>
-              <option value="1440" ${String(it.alarm_minutes)==='1440'?'selected':''}>${escapeHtml(t('alarm1day'))}</option>
-              <option value="2880" ${String(it.alarm_minutes)==='2880'?'selected':''}>${escapeHtml(t('alarm2day'))}</option>
-            </select>
+            <label>${escapeHtml(t('fAlarmPick'))}</label>
+            <div class="chip-picker" id="f-alarm"><button type="button" data-val="0" class="${hasAlarm(it.alarm_minutes,'0')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarmAtTime'))}</button><button type="button" data-val="15" class="${hasAlarm(it.alarm_minutes,'15')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm15min'))}</button><button type="button" data-val="30" class="${hasAlarm(it.alarm_minutes,'30')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm30min'))}</button><button type="button" data-val="60" class="${hasAlarm(it.alarm_minutes,'60')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1hr'))}</button><button type="button" data-val="120" class="${hasAlarm(it.alarm_minutes,'120')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm2hr'))}</button><button type="button" data-val="1440" class="${hasAlarm(it.alarm_minutes,'1440')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm1day'))}</button><button type="button" data-val="2880" class="${hasAlarm(it.alarm_minutes,'2880')?'active':''}" onclick="toggleChip(this)">${escapeHtml(t('alarm2day'))}</button></div>
           </div>
           ${renderRecipientsBlockEdit(it)}
           <div class="field">
@@ -3004,7 +3001,7 @@ function snapshotCreateDraft() {
   // Common across all kinds
   ['cf-title','cf-date','cf-time','cf-end-time','cf-end-date','cf-amount',
    'cf-from-location','cf-to-location','cf-recurring','cf-recur-until',
-   'cf-notes','cf-alarm'].forEach(id => {
+   'cf-notes'].forEach(id => {
     const v = get(id);
     if (v !== undefined) draft[id] = v;
   });
@@ -3013,7 +3010,7 @@ function snapshotCreateDraft() {
     if (v !== undefined) draft[id] = v;
   });
   // Picked chips
-  const chipPickerIds = ['cf-assignee','cf-travel-method','cf-recipients'];
+  const chipPickerIds = ['cf-assignee','cf-travel-method','cf-recipients','cf-alarm'];
   chipPickerIds.forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -3099,6 +3096,20 @@ function getPickedChip(id) {
 function toggleChip(btn) {
   // For multi-select chip pickers — flips this chip's active state, leaves siblings alone
   btn.classList.toggle('active');
+}
+// Alarms are stored in one cell: a single number ("15") or several joined by "|"
+// ("1440|60"). "|" stops Google Sheets turning a list like "1440,60" into a number.
+function parseAlarms(raw) {
+  if (raw === null || raw === undefined || raw === '') return [];
+  return String(raw).split(/[|,;\s]+/).filter(s => s !== '' && !isNaN(Number(s))).map(Number);
+}
+function serialiseAlarms(arr) {
+  const uniq = Array.from(new Set((arr || []).map(Number).filter(n => !isNaN(n))));
+  uniq.sort((a, b) => b - a);   // earliest reminder first
+  return uniq.join('|');
+}
+function hasAlarm(raw, val) {
+  return parseAlarms(raw).indexOf(Number(val)) >= 0;
 }
 function getPickedChips(id) {
   const el = document.getElementById(id);
@@ -3382,10 +3393,11 @@ async function submitCreateInner(kind, title, date, assignee) {
     const autoRollEl = document.getElementById('cf-auto-roll');
     const autoRoll = autoRollEl ? autoRollEl.checked : false;
     const syncIos = document.getElementById('cf-sync-ios').checked;
-    const alarmRaw = document.getElementById('cf-alarm').value;
+    const alarmRaw = serialiseAlarms(getPickedChips('cf-alarm'));
     const recipients = syncIos ? serialiseRecipients(getPickedChips('cf-recipients')) : '';
     const item = {
       title, date, time, end_time: endTime, assignee, notes,
+      end_date: normaliseEndDate(date, (document.getElementById('cf-end-date') || {}).value),
       recurring,
       recur_until: (recurring && recurring !== 'none') ? recurUntil : '',
       exceptions: '',
@@ -3393,7 +3405,7 @@ async function submitCreateInner(kind, title, date, assignee) {
       auto_roll: autoRoll,
       sync_to_ios: syncIos,
       recipients,
-      alarm_minutes: syncIos && alarmRaw !== '' ? parseInt(alarmRaw, 10) : ''
+      alarm_minutes: syncIos ? alarmRaw : ''
     };
     await addEvent(item);
     toastMsg = t('toastEventAdded');
@@ -3404,7 +3416,7 @@ async function submitCreateInner(kind, title, date, assignee) {
     const recurUntil = recurUntilEl ? recurUntilEl.value : '';
     const notes = document.getElementById('cf-notes').value.trim();
     const syncIos = document.getElementById('cf-sync-ios').checked;
-    const alarmRaw = document.getElementById('cf-alarm').value;
+    const alarmRaw = serialiseAlarms(getPickedChips('cf-alarm'));
     const recipients = syncIos ? serialiseRecipients(getPickedChips('cf-recipients')) : '';
     const item = {
       title, amount, date, assignee, notes,
@@ -3414,7 +3426,7 @@ async function submitCreateInner(kind, title, date, assignee) {
       paid: false,
       sync_to_ios: syncIos,
       recipients,
-      alarm_minutes: syncIos && alarmRaw !== '' ? parseInt(alarmRaw, 10) : ''
+      alarm_minutes: syncIos ? alarmRaw : ''
     };
     await addBill(item);
     toastMsg = t('toastBillAdded');
@@ -3429,7 +3441,7 @@ async function submitCreateInner(kind, title, date, assignee) {
     const method  = getPickedChip('cf-travel-method');
     const notes = document.getElementById('cf-notes').value.trim();
     const syncIos = document.getElementById('cf-sync-ios').checked;
-    const alarmRaw = document.getElementById('cf-alarm').value;
+    const alarmRaw = serialiseAlarms(getPickedChips('cf-alarm'));
     const recipients = syncIos ? serialiseRecipients(getPickedChips('cf-recipients')) : '';
     const item = {
       kind: 'travel',
@@ -3441,7 +3453,7 @@ async function submitCreateInner(kind, title, date, assignee) {
       recurring: 'none', recur_until: '', exceptions: '',
       sync_to_ios: syncIos,
       recipients,
-      alarm_minutes: syncIos && alarmRaw !== '' ? parseInt(alarmRaw, 10) : ''
+      alarm_minutes: syncIos ? alarmRaw : ''
     };
     rememberTimezone(fromTz); rememberTimezone(toTz);
     await addEvent(item);
@@ -3473,17 +3485,18 @@ async function saveEvent(existingId, isTask) {
   const notes = document.getElementById('f-notes').value.trim();
   const assignee = serialiseRecipients(getPickedChips('f-assignee'));
   const syncIos = document.getElementById('f-sync-ios').checked;
-  const alarmRaw = document.getElementById('f-alarm').value;
+  const alarmRaw = serialiseAlarms(getPickedChips('f-alarm'));
   const recipients = syncIos ? serialiseRecipients(getPickedChips('f-recipients')) : '';
   if (!title || !date) { toast(t('toastTitleDateRequired')); return; }
   const payload = {
     ...existing,
     title, date, time, end_time: endTime, notes, assignee,
+    end_date: normaliseEndDate(date, (document.getElementById('f-end-date') || {}).value),
     recurring,
     recur_until: (recurring && recurring !== 'none') ? recurUntil : '',
     sync_to_ios: syncIos,
     recipients,
-    alarm_minutes: syncIos && alarmRaw !== '' ? parseInt(alarmRaw, 10) : ''
+    alarm_minutes: syncIos ? alarmRaw : ''
   };
   if (isTask) {
     const autoRollEl = document.getElementById('f-auto-roll');
@@ -3526,7 +3539,7 @@ async function saveTravel(existingId) {
   const assignee = serialiseRecipients(getPickedChips('f-assignee'));
   const notes = document.getElementById('f-notes').value.trim();
   const syncIos = document.getElementById('f-sync-ios').checked;
-  const alarmRaw = document.getElementById('f-alarm').value;
+  const alarmRaw = serialiseAlarms(getPickedChips('f-alarm'));
   const recipients = syncIos ? serialiseRecipients(getPickedChips('f-recipients')) : '';
   if (!title || !date) { toast(t('toastTitleDateRequired')); return; }
   const payload = {
@@ -3540,7 +3553,7 @@ async function saveTravel(existingId) {
     recurring: 'none', recur_until: '',
     sync_to_ios: syncIos,
     recipients,
-    alarm_minutes: syncIos && alarmRaw !== '' ? parseInt(alarmRaw, 10) : ''
+    alarm_minutes: syncIos ? alarmRaw : ''
   };
   rememberTimezone(fromTz); rememberTimezone(toTz);
   state.saving = true;
@@ -3577,7 +3590,7 @@ async function saveBill(existingId) {
   const notes = document.getElementById('f-notes').value.trim();
   const assignee = serialiseRecipients(getPickedChips('f-assignee'));
   const syncIos = document.getElementById('f-sync-ios').checked;
-  const alarmRaw = document.getElementById('f-alarm').value;
+  const alarmRaw = serialiseAlarms(getPickedChips('f-alarm'));
   const recipients = syncIos ? serialiseRecipients(getPickedChips('f-recipients')) : '';
   if (!title || !date) { toast(t('toastTitleDateRequired')); return; }
   const payload = {
@@ -3587,7 +3600,7 @@ async function saveBill(existingId) {
     paid, notes, assignee,
     sync_to_ios: syncIos,
     recipients,
-    alarm_minutes: syncIos && alarmRaw !== '' ? parseInt(alarmRaw, 10) : ''
+    alarm_minutes: syncIos ? alarmRaw : ''
   };
   state.saving = true;
   render();
@@ -3621,7 +3634,8 @@ async function toggleEventDone(id) {
   const autoRoll = truthy(ev.auto_roll);
   if (newDone && autoRoll && ev.recurring && ev.recurring !== 'none' && ev.date) {
     const nextDate = rollDate(ev.date, ev.recurring);
-    await updateEvent({ ...ev, date: nextDate, done: false });
+    const rollSpan = spanLength(ev);
+    await updateEvent({ ...ev, date: nextDate, end_date: rollSpan > 1 ? addDaysKey(nextDate, rollSpan - 1) : (ev.end_date || ''), done: false });
     toast(t('toastRolledForward'));
     return;
   }
