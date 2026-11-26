@@ -1059,11 +1059,6 @@ input, textarea, select { font-family: inherit; font-size: 16px; color: var(--in
   color: var(--muted);
   font-size: 16px;
 }
-.app-switch {
-  display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 6px 12px;
-  border-radius: 999px; background: var(--cream-dark); color: var(--accent-dark);
-  font-size: 12px; font-weight: 600; text-decoration: none; vertical-align: bottom;
-}
 </style>
 </head>
 <body>
@@ -1100,7 +1095,7 @@ const PERSON_BY_ID = Object.fromEntries(PEOPLE.concat(RETIRED_PEOPLE).map(p => [
 
 // App version — bump this whenever pushing a new build so you can verify what's loaded.
 // Shows in the sync pill area as a tiny grey label.
-const APP_VERSION = 'v29 · 2026-11-26';
+const APP_VERSION = 'v30 · 2026-11-26';
 
 // Travel methods + their inline SVG icon (monochrome, scales with text colour)
 const TRAVEL_METHODS = [
@@ -1958,7 +1953,6 @@ function renderHeader() {
           <button class="${lang==='en'?'active':''}" onclick="setLang('en')">EN</button>
           <button class="${lang==='zh'?'active':''}" onclick="setLang('zh')">中</button>
         </div>
-        <a class="app-switch" href="./trips.html">✈ ${lang==='zh'?'旅行':'Travel'}</a>
       </div>
       <div class="datestamp">
         <div class="month">${escapeHtml(monthLabel)}</div>
