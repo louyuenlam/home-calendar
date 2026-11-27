@@ -7,27 +7,27 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Family Calendar">
-<meta name="theme-color" content="#f7f1e8">
+<meta name="theme-color" content="#fbfaf6">
 <link rel="apple-touch-icon" href="./icon.png">
 <link rel="icon" type="image/png" href="./icon.png">
 <title>Family Calendar</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@400;500;600;700;900&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
 <style>
 :root {
   /* Cream + dusty blue palette */
-  --cream:        #f7f1e8;
-  --cream-soft:   #fdf9f3;
-  --cream-dark:   #ece4d4;
-  --ink:          #2b3142;
-  --ink-soft:     #4a5067;
-  --muted:        #8a8a8a;
-  --border:       #e6dfd0;
+  --cream:        #fbfaf6;
+  --cream-soft:   #ffffff;
+  --cream-dark:   #eeebe3;
+  --ink:          #17171a;
+  --ink-soft:     #46454c;
+  --muted:        #6b6a70;
+  --border:       #e7e3d8;
 
-  --accent:       #a8b8d4;
-  --accent-dark:  #5a7196;
-  --accent-tint:  #e8eef7;
+  --accent:       #e9a596;
+  --accent-dark:  #c2402e;
+  --accent-tint:  #fff0eb;
 
   --warn:         #c97a6b;
   --warn-tint:    #f5e3df;
@@ -62,6 +62,12 @@
   --shadow-lift:  0 2px 4px rgba(43, 49, 66, 0.06), 0 6px 18px rgba(43, 49, 66, 0.08);
   --radius:       16px;
   --radius-sm:    10px;
+
+  /* Day sheet (dark panel under the month) */
+  --sheet:        #17171a;
+  --sheet-ink:    #fbfaf6;
+  --sheet-muted:  #b9b7ae;
+  --sheet-line:   #2e2e33;
 }
 
 * { box-sizing: border-box; }
@@ -1059,6 +1065,254 @@ input, textarea, select { font-family: inherit; font-size: 16px; color: var(--in
   color: var(--muted);
   font-size: 16px;
 }
+
+/* =====================================================================
+   Layout C — "paper planner" (v31)
+   Flat paper ground, big serif month, labelled day cells, dark day sheet.
+   Kept as one block at the end so it overrides the older styles above.
+   ===================================================================== */
+body::before, body::after { display: none; }
+
+.brand, body.lang-zh .brand {
+  font-family: 'Noto Serif TC', 'Fraunces', serif;
+  font-weight: 900;
+  letter-spacing: -0.5px;
+}
+.brand em, body.lang-zh .brand em { font-style: normal; font-weight: 900; color: var(--accent-dark); }
+
+.lang-toggle { background: transparent; border: 1px solid var(--border); }
+.lang-toggle button.active { background: var(--ink); color: #ffffff; box-shadow: none; }
+
+.tabbar {
+  background: transparent;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 3px;
+}
+.tabbar button { border-radius: 999px; color: var(--ink); }
+.tabbar button.active { background: var(--ink); color: #ffffff; box-shadow: none; }
+
+.btn.primary { background: var(--ink); }
+.btn.primary:active { background: #000000; }
+
+/* Calendar sits straight on the paper, no card */
+.cal-card { background: transparent; border: none; box-shadow: none; padding: 0; }
+.cal-toggle {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px;
+  max-width: 280px;
+}
+.cal-toggle button { border-radius: 999px; }
+.cal-toggle button.active { background: var(--ink); color: #ffffff; box-shadow: none; }
+
+.cal-nav { margin: 4px 0 10px; gap: 8px; }
+.cal-nav .month-label,
+body.lang-zh .cal-nav .month-label {
+  order: -1;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  row-gap: 0;
+  font-family: 'Noto Serif TC', 'Fraunces', serif;
+  font-size: 44px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.5px;
+}
+/* English month names are much wider than 十二月: smaller, and the year drops
+   to the next line rather than running under the arrow buttons */
+body:not(.lang-zh) .cal-nav .month-label { font-size: clamp(30px, 9vw, 40px); }
+.cal-nav { align-items: flex-start; }
+.cal-nav .month-label em,
+body.lang-zh .cal-nav .month-label em {
+  font-family: 'Instrument Serif', 'Fraunces', serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 26px;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.cal-nav .nav-btn {
+  width: 40px; height: 40px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid #dcd9cf;
+  color: var(--ink);
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.cal-weekdays { gap: 0; margin: 0; border-bottom: 1px solid var(--ink); }
+.cal-weekdays div { font-size: 11px; font-weight: 700; letter-spacing: 0; color: var(--muted); padding: 6px 0; }
+
+.cal-grid { gap: 0; }
+.cal-day,
+.cal-day.has-items {
+  aspect-ratio: auto;
+  height: 76px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  padding: 5px 3px;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+.cal-day:active { transform: none; background: var(--cream-dark); }
+.cal-day .day-num { font-size: 13px; font-weight: 700; text-align: left; padding-left: 2px; line-height: 1.2; }
+.cal-day.other-month { opacity: 1; }
+.cal-day.other-month .day-num { color: #bdbab0; }
+.cal-day.other-month .cal-items { opacity: 0.45; }
+.cal-day.today { border: none; border-bottom: 1px solid var(--border); }
+.cal-day.today .day-num {
+  align-self: flex-start;
+  background: var(--ink);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.cal-day.selected,
+.cal-day.selected.has-items {
+  background: var(--accent-tint);
+  color: var(--ink);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px var(--accent-dark);
+}
+.cal-day.selected .day-num { color: var(--accent-dark); }
+.cal-day.selected.today .day-num { color: #ffffff; background: var(--accent-dark); }
+
+.cal-day .dots { display: none; }
+.cal-day .cal-items {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+.cal-day .cal-item,
+.cal-day.selected .cal-item {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  padding: 1px 4px;
+  border: none;
+  border-radius: 4px;
+  background: var(--c, var(--ink-soft));
+  color: var(--ct, #ffffff);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-day .day-num, .cal-day .cal-item, .cal-day .cal-more { flex-shrink: 0; }
+.cal-day .cal-item:nth-child(n+3) { display: none; }
+.cal-day .cal-more,
+.cal-day.selected .cal-more {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: left;
+  padding-left: 3px;
+}
+.cal-day .more-wide { display: none; }
+
+/* Dark day sheet */
+.day-editor {
+  margin: 12px -18px calc(-32px - env(safe-area-inset-bottom)) -18px;
+  padding: 12px 20px calc(26px + env(safe-area-inset-bottom));
+  border: none;
+  background: var(--sheet);
+  color: var(--sheet-ink);
+  border-radius: 26px 26px 0 0;
+  min-height: 220px;
+}
+.day-editor::before {
+  content: '';
+  display: block;
+  width: 40px; height: 4px;
+  border-radius: 2px;
+  background: #4a4a50;
+  margin: 0 auto 12px;
+}
+.day-editor .day-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.day-editor .day-title,
+body.lang-zh .day-editor .day-title {
+  font-family: 'Noto Serif TC', 'Fraunces', serif;
+  font-style: normal;
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--sheet-ink);
+  margin: 0;
+}
+.day-editor .day-count { font-size: 12px; color: var(--sheet-muted); white-space: nowrap; }
+.day-editor .empty { color: var(--sheet-muted); }
+
+.item-time {
+  width: 58px;
+  flex-shrink: 0;
+  font-family: 'Instrument Serif', 'Fraunces', serif;
+  font-size: 21px;
+  line-height: 1.1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.item-time.allday {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.day-editor .item-row {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--sheet-line);
+  border-radius: 0;
+  padding: 12px 0;
+  margin: 0;
+  gap: 12px;
+}
+.day-editor .item-row.paid { background: transparent; opacity: 0.55; }
+.day-editor .item-time { color: var(--sheet-ink); }
+.day-editor .item-time.allday { color: var(--sheet-muted); }
+.day-editor .item-row .item-title { color: var(--sheet-ink); font-size: 15px; font-weight: 700; }
+.day-editor .item-row .item-meta { color: var(--sheet-muted); }
+.day-editor .icon-btn { background: transparent; border: 1px solid #3a3a40; color: var(--sheet-ink); }
+.day-editor .icon-btn:active { background: #2a2a2f; }
+.day-editor .icon-btn.warn { color: #ff9e8a; }
+.day-editor .add-btn { border: 1.5px dashed #55555c; color: var(--sheet-ink); margin-top: 16px; }
+.day-editor .add-btn:active { background: #222226; }
+
+@media (min-width: 820px) {
+  .cal-day,
+  .cal-day.has-items { height: auto; min-height: 104px; padding: 6px 5px; }
+  .cal-day .day-num { font-size: 14px; }
+  .cal-day .cal-item { font-size: 11.5px; padding: 2px 5px; }
+  .cal-day .cal-item:nth-child(n+3) { display: block; }
+  .cal-day .more-phone { display: none; }
+  .cal-day .more-wide { display: block; }
+  .cal-nav .month-label, body.lang-zh .cal-nav .month-label { font-size: 52px; }
+  .cal-side { border-left: none; padding-left: 0; }
+  .cal-side .day-editor { margin: 0; border-radius: 22px; padding: 18px 22px 22px; min-height: 0; }
+  .cal-side .day-editor::before { display: none; }
+}
 </style>
 </head>
 <body>
@@ -1095,7 +1349,7 @@ const PERSON_BY_ID = Object.fromEntries(PEOPLE.concat(RETIRED_PEOPLE).map(p => [
 
 // App version — bump this whenever pushing a new build so you can verify what's loaded.
 // Shows in the sync pill area as a tiny grey label.
-const APP_VERSION = 'v30 · 2026-11-26';
+const APP_VERSION = 'v31 · 2026-11-27';
 
 // Travel methods + their inline SVG icon (monochrome, scales with text colour)
 const TRAVEL_METHODS = [
@@ -2002,7 +2256,10 @@ function buildCalendarParts() {
 
   const tk = todayKey();
   let cells = '';
-  for (let i = 0; i < 42; i++) {
+  // Only as many week rows as the month needs (5 or 6, sometimes 4)
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cellCount = Math.ceil((startWeekday + daysInMonth) / 7) * 7;
+  for (let i = 0; i < cellCount; i++) {
     const d = new Date(gridStart);
     d.setDate(gridStart.getDate() + i);
     const key = dateKey(d);
@@ -2019,20 +2276,21 @@ function buildCalendarParts() {
       return `<span class="dot" style="background:${colour}"></span>`;
     }).join('');
 
-    // Inline titles — only visible on wide screens (iPad); phone keeps the dots
+    // Coloured labels in each cell: 2 on phone, 3 on iPad (CSS hides the 3rd on phone)
+    const DARK_TEXT = { cilla: 1, bb: 1, milk: 1 };
     const inlineItems = dayItems.slice(0, 3).map(it => {
       const ids = parseRecipients(it.assignee);
       const firstP = ids.length ? PERSON_BY_ID[ids[0]] : null;
-      const colour = firstP ? `var(--p-${firstP.id})` : 'var(--accent-dark)';
-      const tm = formatTimeForDisplay(it.time);
+      const colour = firstP ? `var(--p-${firstP.id})` : 'var(--ink-soft)';
+      const textColour = firstP && DARK_TEXT[firstP.id] ? 'var(--ink)' : '#ffffff';
       const label = state.calMode === 'bills'
         ? `£${Number(it.amount || 0).toFixed(0)} ${it.title || ''}`
-        : `${tm ? tm + ' ' : ''}${it.title || t('untitled')}`;
-      return `<span class="cal-item" style="border-left-color:${colour}">${escapeHtml(label)}</span>`;
+        : (it.title || t('untitled'));
+      return `<span class="cal-item" style="--c:${colour};--ct:${textColour}">${escapeHtml(label)}</span>`;
     }).join('');
-    const overflow = dayItems.length > 3
-      ? `<span class="cal-more">+${dayItems.length - 3}</span>`
-      : '';
+    const overflow =
+      (dayItems.length > 2 ? `<span class="cal-more more-phone">+${dayItems.length - 2}</span>` : '') +
+      (dayItems.length > 3 ? `<span class="cal-more more-wide">+${dayItems.length - 3}</span>` : '');
 
     cells += `
       <button class="cal-day ${inMonth?'':'other-month'} ${isToday?'today':''} ${hasItems?'has-items':''} ${isSelected?'selected':''}"
@@ -2044,9 +2302,7 @@ function buildCalendarParts() {
     `;
   }
 
-  const monthLabel = state.lang === 'zh'
-    ? `${year}<em>年${month+1}月</em>`
-    : `${MONTHS()[month]}<em> ${year}</em>`;
+  const monthLabel = `<span>${escapeHtml(MONTHS()[month])}</span><em>${year}</em>`;
   const wk = I18N[state.lang].weekdaysShort;
 
   let editor = '';
@@ -2055,7 +2311,10 @@ function buildCalendarParts() {
     const renderRow = state.calMode === 'events' ? renderEventRow : renderBillRow;
     editor = `
       <div class="day-editor">
-        <div class="day-title">${formatDayLabel(state.selectedDate)}</div>
+        <div class="day-head">
+          <div class="day-title">${formatDayLabel(state.selectedDate)}</div>
+          ${dayItems.length ? `<div class="day-count">${state.lang === 'zh' ? dayItems.length + ' 件事' : dayItems.length + (dayItems.length === 1 ? ' item' : ' items')}</div>` : ''}
+        </div>
         ${dayItems.length === 0
           ? `<div class="empty">${escapeHtml(t('nothingYet'))}</div>`
           : dayItems.map(renderRow).join('')
@@ -2109,6 +2368,13 @@ function renderCalendarInner() {
   `;
 }
 
+// Left-hand time column in the day sheet ("All day" when there is no start time)
+function renderItemTime(startTime) {
+  return startTime
+    ? `<div class="item-time">${escapeHtml(startTime)}</div>`
+    : `<div class="item-time allday">${escapeHtml(state.lang === 'zh' ? '全日' : 'All day')}</div>`;
+}
+
 function renderEventRow(ev) {
   const chip = renderAssigneeChips(ev.assignee);
 
@@ -2116,7 +2382,7 @@ function renderEventRow(ev) {
   if (ev.kind === 'travel') {
     const startTime = formatTimeForDisplay(ev.time);
     const endTime = formatTimeForDisplay(ev.end_time);
-    const timeStr = startTime && endTime ? `${startTime} → ${endTime}` : (startTime || endTime || '');
+    const timeStr = startTime && endTime ? `→ ${endTime}` : (!startTime && endTime ? endTime : '');
     const locStr = ev.from_location && ev.to_location
       ? `${ev.from_location} → ${ev.to_location}`
       : (ev.from_location || ev.to_location || '');
@@ -2130,6 +2396,7 @@ function renderEventRow(ev) {
     if (chip) metaBits.push(chip);
     return `
       <div class="item-row travel-row" onclick="openViewFlow('events','${ev.id}','${dateForArgs}',${isInstance})">
+        ${renderItemTime(startTime)}
         <div class="item-main">
           <div class="item-title">${icon}${titleLine}</div>
           <div class="item-meta">${metaBits.join('')}</div>
@@ -2145,9 +2412,7 @@ function renderEventRow(ev) {
 
   const startTime = formatTimeForDisplay(ev.time);
   const endTime = formatTimeForDisplay(ev.end_time);
-  const timeText = startTime
-    ? (endTime ? `${startTime} → ${endTime}` : startTime)
-    : '';
+  const timeText = startTime && endTime ? `→ ${endTime}` : (!startTime && endTime ? endTime : '');
   const spanText = ev._spanTotal > 1
     ? `<span>${escapeHtml(shortDate(ev._spanStart) + ' → ' + shortDate(ev._spanEnd))}</span>` : '';
   const time = spanText + (timeText ? `<span>${escapeHtml(timeText)}</span>` : '');
@@ -2164,6 +2429,7 @@ function renderEventRow(ev) {
   const dateForArgs = ev._instanceDate || ev.date || '';
   return `
     <div class="item-row ${isDone?'paid':''}" onclick="openViewFlow('events','${ev.id}','${dateForArgs}',${isInstance})">
+      ${renderItemTime(startTime)}
       <div class="item-main">
         <div class="item-title" style="${isDone?'text-decoration:line-through;opacity:0.6':''}">${escapeHtml(ev.title || t('untitled'))}</div>
         <div class="item-meta">${time}${chip}${recurring}</div>
