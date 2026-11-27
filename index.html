@@ -1356,6 +1356,34 @@ body.lang-zh .day-editor .day-title {
   .cal-day, .cal-day.has-items { min-height: 104px; }
   .cal-day .cal-item { font-size: 12px; }
 }
+
+/* v34: one tidy top block — every row is [left content | right controls], all
+   vertically centred, same 40px control height, same 16px rhythm between rows */
+.header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.brand, body.lang-zh .brand { font-size: 32px; line-height: 1.1; min-width: 0; }
+body:not(.lang-zh) .brand { font-size: 26px; }
+.head-actions { gap: 6px; }
+.head-btn { width: 40px; height: 40px; }
+.head-btn.lang-btn { font-size: 13px; font-weight: 700; letter-spacing: 0.02em; }
+
+.status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  min-height: 32px;
+}
+.status-row .sync-row { margin: 0; gap: 8px; justify-content: flex-start; }
+.status-row .sync-pill { margin: 0; }
+.status-row .version-tag { font-size: 11px; opacity: 1; color: var(--muted); }
+.status-row .cal-toggle { flex-shrink: 0; }
+.status-row .cal-toggle button { min-height: 28px; padding: 4px 12px; font-size: 12px; }
+
+.cal-nav { align-items: center; margin: 0 0 12px; }
+.cal-nav-side { flex-direction: row; align-items: center; gap: 0; }
+.cal-arrows { gap: 6px; }
+.cal-nav .nav-btn { width: 40px; height: 40px; margin: 0; }
 </style>
 </head>
 <body>
@@ -1392,7 +1420,7 @@ const PERSON_BY_ID = Object.fromEntries(PEOPLE.concat(RETIRED_PEOPLE).map(p => [
 
 // App version — bump this whenever pushing a new build so you can verify what's loaded.
 // Shows in the sync pill area as a tiny grey label.
-const APP_VERSION = 'v33 · 2026-11-27';
+const APP_VERSION = 'v34 · 2026-11-27';
 
 // Travel methods + their inline SVG icon (monochrome, scales with text colour)
 const TRAVEL_METHODS = [
@@ -2244,14 +2272,9 @@ function renderHeader() {
   const monthLabel = lang === 'zh' ? (now.getMonth()+1) + '月' : MONTHS()[now.getMonth()].toUpperCase();
   return `
     <div class="header">
-      <div>
-        <div class="brand">${escapeHtml(t('brand1'))}<em>${escapeHtml(t('brand2'))}</em></div>
-        <div class="lang-toggle">
-          <button class="${lang==='en'?'active':''}" onclick="setLang('en')">EN</button>
-          <button class="${lang==='zh'?'active':''}" onclick="setLang('zh')">中</button>
-        </div>
-      </div>
+      <div class="brand">${escapeHtml(t('brand1'))}<em>${escapeHtml(t('brand2'))}</em></div>
       <div class="head-actions">
+        <button class="head-btn lang-btn" onclick="setLang('${lang==='zh'?'en':'zh'}')" aria-label="${lang==='zh'?'Switch to English':'轉做中文'}">${lang==='zh'?'EN':'中'}</button>
         <button class="head-btn ${state.tab==='calendar'?'active':''}" onclick="setTab('calendar')" aria-label="${escapeHtml(t('tabCalendar'))}" title="${escapeHtml(t('tabCalendar'))}">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/></svg>
         </button>
@@ -2263,7 +2286,14 @@ function renderHeader() {
         </button>
       </div>
     </div>
-    <div id="sync-pill-host"></div>
+    <div class="status-row">
+      <div id="sync-pill-host"></div>
+      ${state.tab==='calendar' ? `
+      <div class="cal-toggle">
+        <button class="${state.calMode==='events'?'active':''}" data-mode="events" onclick="setCalMode('events')">${escapeHtml(t('calEvents'))}</button>
+        <button class="${state.calMode==='bills'?'active':''}" data-mode="bills" onclick="setCalMode('bills')">${escapeHtml(t('calBills'))}</button>
+      </div>` : ''}
+    </div>
   `;
 }
 
@@ -2274,8 +2304,8 @@ function renderSyncPill() {
   const msg = state.syncMsg || (cls==='idle' ? 'Not connected' : '');
   host.innerHTML = `
     <div class="sync-row">
-      <div class="sync-pill ${cls}"><span class="dot"></span>${escapeHtml(msg)}</div>
-      <div class="version-tag">${escapeHtml(APP_VERSION)}</div>
+      <span class="sync-pill ${cls}"><span class="dot"></span>${escapeHtml(msg)}</span>
+      <span class="version-tag">${escapeHtml(APP_VERSION)}</span>
     </div>
   `;
 }
@@ -2395,10 +2425,6 @@ function renderCalendarInner() {
         <div class="cal-nav">
           <div class="month-label">${built.monthLabel}</div>
           <div class="cal-nav-side">
-            <div class="cal-toggle">
-              <button class="${state.calMode==='events'?'active':''}" onclick="setCalMode('events')">${escapeHtml(t('calEvents'))}</button>
-              <button class="${state.calMode==='bills'?'active':''}"  onclick="setCalMode('bills')">${escapeHtml(t('calBills'))}</button>
-            </div>
             <div class="cal-arrows">
               <button class="nav-btn" onclick="navMonth(-1)" aria-label="${state.lang==='zh'?'上個月':'Previous month'}">‹</button>
               <button class="nav-btn" onclick="navMonth(1)" aria-label="${state.lang==='zh'?'下個月':'Next month'}">›</button>
@@ -3362,7 +3388,12 @@ function setTab(tab) {
   if (tab !== 'create') state.createPrefilledDate = null;
   render();
 }
-function setCalMode(mode) { state.calMode = mode; rerenderCalendarCard(); }
+function setCalMode(mode) {
+  state.calMode = mode;
+  // The switch lives in the header, which isn't rebuilt here
+  document.querySelectorAll('.status-row .cal-toggle button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+  rerenderCalendarCard();
+}
 function setCreateKind(kind) {
   // Save current input before rebuilding the form for a different kind
   snapshotCreateDraft();
