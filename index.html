@@ -20,8 +20,8 @@
   --cream:        #fbfaf6;
   --cream-soft:   #ffffff;
   --cream-dark:   #eeebe3;
-  --ink:          #17171a;
-  --ink-soft:     #46454c;
+  --ink:          #1c2b4b;
+  --ink-soft:     #45526d;
   --muted:        #6b6a70;
   --border:       #e7e3d8;
 
@@ -64,10 +64,10 @@
   --radius-sm:    10px;
 
   /* Day sheet (dark panel under the month) */
-  --sheet:        #17171a;
+  --sheet:        #1c2b4b;
   --sheet-ink:    #fbfaf6;
-  --sheet-muted:  #b9b7ae;
-  --sheet-line:   #2e2e33;
+  --sheet-muted:  #b9c3d6;
+  --sheet-line:   #31416a;
 }
 
 * { box-sizing: border-box; }
@@ -1093,7 +1093,7 @@ body::before, body::after { display: none; }
 .tabbar button.active { background: var(--ink); color: #ffffff; box-shadow: none; }
 
 .btn.primary { background: var(--ink); }
-.btn.primary:active { background: #000000; }
+.btn.primary:active { background: #121d35; }
 
 /* Calendar sits straight on the paper, no card */
 .cal-card { background: transparent; border: none; box-shadow: none; padding: 0; }
@@ -1242,7 +1242,7 @@ body.lang-zh .cal-nav .month-label em {
   display: block;
   width: 40px; height: 4px;
   border-radius: 2px;
-  background: #4a4a50;
+  background: #4d5d82;
   margin: 0 auto 12px;
 }
 .day-editor .day-head {
@@ -1294,11 +1294,11 @@ body.lang-zh .day-editor .day-title {
 .day-editor .item-time.allday { color: var(--sheet-muted); }
 .day-editor .item-row .item-title { color: var(--sheet-ink); font-size: 15px; font-weight: 700; }
 .day-editor .item-row .item-meta { color: var(--sheet-muted); }
-.day-editor .icon-btn { background: transparent; border: 1px solid #3a3a40; color: var(--sheet-ink); }
-.day-editor .icon-btn:active { background: #2a2a2f; }
+.day-editor .icon-btn { background: transparent; border: 1px solid #3f5078; color: var(--sheet-ink); }
+.day-editor .icon-btn:active { background: #2a3b62; }
 .day-editor .icon-btn.warn { color: #ff9e8a; }
-.day-editor .add-btn { border: 1.5px dashed #55555c; color: var(--sheet-ink); margin-top: 16px; }
-.day-editor .add-btn:active { background: #222226; }
+.day-editor .add-btn { border: 1.5px dashed #5a6a8f; color: var(--sheet-ink); margin-top: 16px; }
+.day-editor .add-btn:active { background: #24345a; }
 
 @media (min-width: 820px) {
   .cal-day,
@@ -1312,6 +1312,49 @@ body.lang-zh .day-editor .day-title {
   .cal-side { border-left: none; padding-left: 0; }
   .cal-side .day-editor { margin: 0; border-radius: 22px; padding: 18px 22px 22px; min-height: 0; }
   .cal-side .day-editor::before { display: none; }
+}
+
+/* v33: header icons replace the big tab bar; small events/bills switch beside the month */
+.header { align-items: center; margin-bottom: 10px; }
+.head-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.head-btn {
+  width: 42px; height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--ink);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.head-btn.active { background: var(--ink); border-color: var(--ink); color: #ffffff; }
+.head-btn:active { transform: scale(0.95); }
+.sync-row { margin-bottom: 10px; }
+
+.cal-nav { align-items: flex-end; }
+.cal-nav-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+.cal-arrows { display: flex; gap: 6px; }
+.cal-nav .nav-btn { width: 38px; height: 38px; }
+.cal-toggle {
+  margin: 0;
+  max-width: none;
+  padding: 2px;
+  border-radius: 999px;
+}
+.cal-toggle button { flex: 0 0 auto; padding: 4px 10px; font-size: 11px; font-weight: 600; }
+
+/* Lighter, clearer labels in the day cells */
+.cal-day,
+.cal-day.has-items { height: auto; min-height: 84px; }
+.cal-day .cal-item,
+.cal-day.selected .cal-item {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 2px 4px;
+  letter-spacing: 0.01em;
+}
+@media (min-width: 820px) {
+  .cal-day, .cal-day.has-items { min-height: 104px; }
+  .cal-day .cal-item { font-size: 12px; }
 }
 </style>
 </head>
@@ -1349,7 +1392,7 @@ const PERSON_BY_ID = Object.fromEntries(PEOPLE.concat(RETIRED_PEOPLE).map(p => [
 
 // App version — bump this whenever pushing a new build so you can verify what's loaded.
 // Shows in the sync pill area as a tiny grey label.
-const APP_VERSION = 'v31 · 2026-11-27';
+const APP_VERSION = 'v33 · 2026-11-27';
 
 // Travel methods + their inline SVG icon (monochrome, scales with text colour)
 const TRAVEL_METHODS = [
@@ -2208,17 +2251,19 @@ function renderHeader() {
           <button class="${lang==='zh'?'active':''}" onclick="setLang('zh')">中</button>
         </div>
       </div>
-      <div class="datestamp">
-        <div class="month">${escapeHtml(monthLabel)}</div>
-        <div class="day">${escapeHtml(WEEKDAYS_FULL()[now.getDay()])}</div>
+      <div class="head-actions">
+        <button class="head-btn ${state.tab==='calendar'?'active':''}" onclick="setTab('calendar')" aria-label="${escapeHtml(t('tabCalendar'))}" title="${escapeHtml(t('tabCalendar'))}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/></svg>
+        </button>
+        <button class="head-btn ${state.tab==='create'?'active':''}" onclick="setTab('create')" aria-label="${escapeHtml(t('tabCreate'))}" title="${escapeHtml(t('tabCreate'))}">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+        </button>
+        <button class="head-btn ${state.tab==='settings'?'active':''}" onclick="setTab('settings')" aria-label="${escapeHtml(t('tabSettings'))}" title="${escapeHtml(t('tabSettings'))}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
       </div>
     </div>
     <div id="sync-pill-host"></div>
-    <div class="tabbar">
-      <button class="${state.tab==='calendar'?'active':''}" onclick="setTab('calendar')">${escapeHtml(t('tabCalendar'))}</button>
-      <button class="${state.tab==='create'?'active':''}"   onclick="setTab('create')">${escapeHtml(t('tabCreate'))}</button>
-      <button class="${state.tab==='settings'?'active':''}" onclick="setTab('settings')">${escapeHtml(t('tabSettings'))}</button>
-    </div>
   `;
 }
 
@@ -2347,14 +2392,18 @@ function renderCalendarInner() {
   return `
     <div class="cal-panes">
       <div class="cal-main">
-        <div class="cal-toggle">
-          <button class="${state.calMode==='events'?'active':''}" onclick="setCalMode('events')">${escapeHtml(t('calEvents'))}</button>
-          <button class="${state.calMode==='bills'?'active':''}"  onclick="setCalMode('bills')">${escapeHtml(t('calBills'))}</button>
-        </div>
         <div class="cal-nav">
-          <button class="nav-btn" onclick="navMonth(-1)">‹</button>
           <div class="month-label">${built.monthLabel}</div>
-          <button class="nav-btn" onclick="navMonth(1)">›</button>
+          <div class="cal-nav-side">
+            <div class="cal-toggle">
+              <button class="${state.calMode==='events'?'active':''}" onclick="setCalMode('events')">${escapeHtml(t('calEvents'))}</button>
+              <button class="${state.calMode==='bills'?'active':''}"  onclick="setCalMode('bills')">${escapeHtml(t('calBills'))}</button>
+            </div>
+            <div class="cal-arrows">
+              <button class="nav-btn" onclick="navMonth(-1)" aria-label="${state.lang==='zh'?'上個月':'Previous month'}">‹</button>
+              <button class="nav-btn" onclick="navMonth(1)" aria-label="${state.lang==='zh'?'下個月':'Next month'}">›</button>
+            </div>
+          </div>
         </div>
         <div class="cal-weekdays">
           <div>${escapeHtml(built.wk[0])}</div><div>${escapeHtml(built.wk[1])}</div><div>${escapeHtml(built.wk[2])}</div><div>${escapeHtml(built.wk[3])}</div><div>${escapeHtml(built.wk[4])}</div><div>${escapeHtml(built.wk[5])}</div><div>${escapeHtml(built.wk[6])}</div>
